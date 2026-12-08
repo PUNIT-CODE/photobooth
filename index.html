@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Photobooth</title>
+<style>
+/* Kiosk photobooth: guest screens use the event design colours; operator panel is a calm light sheet. */
+:root{--bg:#15131a;--ink:#f6efe3;--accent:#c9a45c;--font:Georgia,serif;--sans:"Segoe UI","Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:17px/1.45 var(--sans);user-select:none}
+button{font:inherit;cursor:pointer;border:0;border-radius:14px;min-height:48px;padding:10px 20px;background:rgba(255,255,255,.1);color:var(--ink)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.4;cursor:not-allowed}
+.big{background:var(--accent);color:var(--bg);font-weight:700;font-size:24px;padding:18px 40px;border-radius:999px}
+.ghost{background:transparent;border:2px solid rgba(255,255,255,.25)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.screen{position:fixed;inset:0;display:none;padding:max(24px,3vw);gap:28px}
+.screen.on{display:flex}
+#sc-attract{flex-direction:column;align-items:center;justify-content:center;text-align:center;background:var(--bgimg,none) center/cover,var(--bg)}
+#sc-attract::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 30%,rgba(0,0,0,.45));pointer-events:none}
+.att-in{position:relative;display:flex;flex-direction:column;align-items:center;gap:18px}
+#attTitle{font:600 clamp(48px,9vw,120px)/1.02 var(--font);margin:0;text-wrap:balance}
+#attSub{color:var(--accent);font-size:clamp(18px,2.2vw,26px);letter-spacing:.04em}
+.rule{width:120px;height:2px;background:var(--accent)}
+#btnStart{margin-top:24px;animation:pulse 2.2s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.05);box-shadow:0 0 0 16px rgba(255,255,255,.04)}}
+#attHint{position:absolute;bottom:18px;left:0;right:0;font-size:14px;opacity:.55;margin:0}
+.pill{position:absolute;top:22px;right:22px;padding:8px 16px;border-radius:999px;background:rgba(0,0,0,.45);font-size:15px;display:none}
+.pill.warn{background:#b3261e;color:#fff}
+
+.stage{position:relative;flex:1;background:#000;border-radius:22px;overflow:hidden}
+.stage video,.stage canvas.live{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.stage canvas.live{object-fit:contain;background:#000;display:none}
+body>#cam{position:fixed;left:0;top:0;width:2px;height:2px;opacity:0}
+#cam{pointer-events:none}
+.stage.vid canvas.live{display:block}.stage.vid video{opacity:0}
+.side{width:min(420px,36vw);display:flex;flex-direction:column;gap:14px;justify-content:center}
+.side h2{font:600 34px/1.1 var(--font);margin:0 0 4px}
+.side h3{margin:10px 0 0;font-size:15px;opacity:.7;font-weight:600}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+.modes button{padding:16px 8px;font-weight:600;border:2px solid transparent}
+.modes button.on{border-color:var(--accent);background:rgba(255,255,255,.16)}
+.modes small{display:block;font-weight:400;font-size:13px;opacity:.7}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{min-height:44px;padding:8px 16px;border-radius:999px;font-size:15px;border:2px solid transparent}
+.chips button.on{border-color:var(--accent);background:rgba(255,255,255,.16)}
+
+#sc-capture .stage{border-radius:0;margin:calc(-1*max(24px,3vw))}
+.count{position:absolute;inset:0;display:grid;place-items:center;font:700 min(42vh,340px)/1 var(--font);color:#fff;text-shadow:0 8px 40px rgba(0,0,0,.6);pointer-events:none}
+.count.pop{animation:pop .9s ease-out}
+@keyframes pop{0%{transform:scale(1.6);opacity:0}25%{opacity:1}100%{transform:scale(.9);opacity:.15}}
+.caplabel{position:absolute;top:24px;left:0;right:0;text-align:center;font-size:26px;font-weight:600;text-shadow:0 2px 12px #000;color:#fff}
+.rec{position:absolute;top:24px;right:28px;display:none;align-items:center;gap:8px;color:#fff;font-weight:700;background:rgba(0,0,0,.5);padding:8px 14px;border-radius:999px}
+.rec::before{content:"";width:14px;height:14px;border-radius:50%;background:#e53935;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.2}}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+.flash.go{animation:flash .45s ease-out}
+@keyframes flash{0%{opacity:1}100%{opacity:0}}
+.thumbs{position:absolute;bottom:22px;left:0;right:0;display:flex;justify-content:center;gap:10px}
+.thumbs img{height:80px;border-radius:8px;border:3px solid #fff;box-shadow:0 4px 18px rgba(0,0,0,.5)}
+.bar{position:absolute;left:10%;right:10%;bottom:40px;height:10px;border-radius:9px;background:rgba(255,255,255,.25);overflow:hidden;display:none}
+.bar i{display:block;height:100%;width:0;background:var(--accent)}
+
+#sc-process{flex-direction:column;align-items:center;justify-content:center;font-size:24px}
+.spinner{width:72px;height:72px;border-radius:50%;border:6px solid rgba(255,255,255,.15);border-top-color:var(--accent);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+#sc-review .result{flex:1;display:grid;place-items:center}
+#sc-review .result img,#sc-review .result video{max-width:100%;max-height:calc(100vh - 2*max(24px,3vw));border-radius:6px;box-shadow:0 18px 60px rgba(0,0,0,.55)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.note{margin:0;font-size:14px;opacity:.75;min-height:1em}
+
+#sc-lock{flex-direction:column;align-items:center;justify-content:center;text-align:center;background:var(--bgimg,none) center/cover,var(--bg)}
+#sc-lock::before{content:"";position:absolute;inset:0;background:rgba(0,0,0,.55)}
+.lock-in{position:relative;max-width:900px;display:flex;flex-direction:column;align-items:center;gap:18px}
+#lockTitle{font:600 clamp(40px,7vw,96px)/1.05 var(--font);margin:0;text-wrap:balance}
+#lockMsg{font-size:clamp(18px,2.4vw,28px);margin:0;opacity:.9}
+
+@media (max-aspect-ratio:1/1){.screen{flex-direction:column}.side{width:100%}#sc-review .result img,#sc-review .result video{max-height:60vh}}
+
+#hot{position:fixed;top:0;left:0;width:70px;height:70px;z-index:90}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#111;color:#fff;padding:12px 22px;border-radius:12px;z-index:200;display:none;max-width:90vw;font-size:16px;box-shadow:0 8px 30px rgba(0,0,0,.4)}
+
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;place-items:center;z-index:100;padding:20px}
+.modal.on{display:grid}
+.card{background:#1f1d24;color:#fff;border-radius:22px;padding:28px;width:min(460px,100%);display:flex;flex-direction:column;gap:14px}
+.card h2{margin:0;font:600 28px/1.15 var(--font)}
+.card input{font-size:22px;padding:14px;border-radius:12px;border:2px solid #444;background:#111;color:#fff;width:100%}
+.pinpad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.pinpad button{font-size:26px;min-height:64px}
+.pindots{font-size:34px;letter-spacing:12px;text-align:center;min-height:44px}
+.shake{animation:shake .4s}@keyframes shake{25%{transform:translateX(-10px)}75%{transform:translateX(10px)}}
+.stepper{display:flex;align-items:center;justify-content:center;gap:24px;font-size:40px;font-weight:700}
+.stepper button{font-size:30px;width:64px}
+
+/* operator panel */
+#admin{position:fixed;inset:0;z-index:150;background:#f4f3f0;color:#1c1b20;display:none;flex-direction:column;user-select:text;font-size:16px}
+#admin.on{display:flex}
+#admin button{background:#e6e4df;color:#1c1b20;min-height:44px;border-radius:10px;padding:8px 16px}
+#admin button.pri{background:#1c1b20;color:#fff}
+#admin button.danger{background:#fbe3e1;color:#a1251b}
+.ahead{display:flex;align-items:center;gap:12px;padding:14px 22px;background:#1c1b20;color:#fff;flex-wrap:wrap}
+.ahead h1{font:600 22px/1 var(--sans);margin:0;flex:1}
+.ahead button{background:#3a3840!important;color:#fff!important}
+.tabs{display:flex;gap:4px;padding:10px 22px 0;background:#e9e7e2;overflow-x:auto;flex:none}
+.tabs button{border-radius:10px 10px 0 0!important;background:transparent!important;font-weight:600;white-space:nowrap}
+.tabs button.on{background:#f4f3f0!important}
+.abody{flex:1;overflow:auto;padding:22px;-webkit-overflow-scrolling:touch}
+.tab{display:none;max-width:1100px}.tab.on{display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px 22px;margin-bottom:22px}
+.f{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:14px}
+.f input,.f select,.f textarea{font:16px var(--sans);padding:10px 12px;border:1.5px solid #cfccc5;border-radius:10px;background:#fff;color:#1c1b20;min-height:44px;width:100%}
+.f textarea{min-height:70px;resize:vertical}
+.f input[type=color]{padding:4px;height:48px}
+.ck{display:flex;align-items:center;gap:10px;font-weight:500;min-height:44px}
+.ck input{width:22px;height:22px;accent-color:#1c1b20}
+.help{font-weight:400;color:#5f5c55;font-size:14px;margin:0}
+.box{background:#fff;border:1.5px solid #e0ddd6;border-radius:14px;padding:16px 18px;margin-bottom:18px}
+.box h3{margin:0 0 10px;font-size:17px}
+.status{font-size:18px;font-weight:600;padding:14px 18px;border-radius:12px;background:#e7f4ea;color:#1d5c2c;margin-bottom:18px}
+.status.closed{background:#fbe3e1;color:#a1251b}.status.off{background:#ecebe8;color:#4a4842}
+.btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.previews{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}
+.previews canvas{background:#ddd;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.15);max-height:360px;max-width:100%}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.gal figure{margin:0;background:#fff;border-radius:10px;padding:8px;border:1px solid #e0ddd6;display:flex;flex-direction:column;gap:6px}
+.gal img,.gal video{width:100%;height:150px;object-fit:contain;background:#222;border-radius:6px}
+.gal figcaption{font-size:13px;color:#5f5c55}
+table.q{width:100%;border-collapse:collapse;font-size:14px;background:#fff}
+table.q th,table.q td{text-align:left;padding:8px;border-bottom:1px solid #eee}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:18px}
+.stats div{background:#fff;border-radius:12px;padding:14px;border:1px solid #e0ddd6}
+.stats b{display:block;font-size:30px}
+.stats span{font-size:13px;color:#5f5c55}
+
+#printArea{display:none}
+@media print{
+  body>*:not(#printArea){display:none!important}
+  html,body{background:#fff;overflow:visible;height:auto}
+  #printArea{display:block}
+  #printArea img{display:block;width:100%;height:100vh;object-fit:contain;page-break-after:always;break-after:page}
+}
+</style>
+<style id="pageStyle">@page{size:4in 6in;margin:0}</style>
+</head>
+<body>
+
+<section class="screen" id="sc-attract">
+  <div class="att-in">
+    <div id="attSub"></div>
+    <h1 id="attTitle"></h1>
+    <div class="rule"></div>
+    <button class="big" id="btnStart">Tap to start</button>
+  </div>
+  <div class="pill" id="timePill"></div>
+  <p id="attHint"></p>
+</section>
+
+<section class="screen" id="sc-setup">
+  <div class="stage" id="setupStage"></div>
+  <aside class="side">
+    <h2>Strike a pose</h2>
+    <h3>Choose what to make</h3>
+    <div class="modes" id="modeBtns"></div>
+    <h3>Choose a filter</h3>
+    <div class="chips" id="filterChips"></div>
+    <button class="big" id="btnGo">Start</button>
+    <button class="ghost" id="btnBack">Back</button>
+  </aside>
+</section>
+
+<section class="screen" id="sc-capture">
+  <div class="stage" id="capStage">
+    <canvas class="live" id="live"></canvas>
+    <div class="count" id="countNum"></div>
+    <div class="caplabel" id="capLabel"></div>
+    <div class="rec" id="recDot"><span id="recT"></span></div>
+    <div class="bar" id="bar"><i></i></div>
+    <div class="thumbs" id="capThumbs"></div>
+    <div class="flash" id="flash"></div>
+  </div>
+</section>
+
+<section class="screen" id="sc-process">
+  <div class="spinner"></div>
+  <p id="procMsg">Creating your photos…</p>
+</section>
+
+<section class="screen" id="sc-review">
+  <div class="result" id="result"></div>
+  <aside class="side">
+    <h2>Looking good!</h2>
+    <button class="big" id="btnPrint">Print</button>
+    <p class="note" id="printNote"></p>
+    <div class="row">
+      <button id="btnShare">AirDrop / Share</button>
+      <button id="btnEmail">Email it</button>
+      <button id="btnSms">Text it</button>
+      <button id="btnDownload">Download</button>
+    </div>
+    <p class="note" id="shareNote"></p>
+    <div class="row">
+      <button class="ghost" id="btnRetake">Retake</button>
+      <button class="ghost" id="btnDone">Done</button>
+    </div>
+  </aside>
+</section>
+
+<section class="screen" id="sc-lock">
+  <div class="lock-in">
+    <h1 id="lockTitle"></h1>
+    <div class="rule"></div>
+    <p id="lockMsg"></p>
+  </div>
+</section>
+
+<video id="cam" playsinline muted autoplay></video>
+<div id="hot" aria-hidden="true"></div>
+<div class="toast" id="toast"></div>
+
+<div class="modal" id="pinModal">
+  <div class="card" id="pinCard">
+    <h2>Operator PIN</h2>
+    <div class="pindots" id="pinDots"></div>
+    <div class="pinpad" id="pinPad"></div>
+    <button class="ghost" id="pinCancel">Cancel</button>
+  </div>
+</div>
+
+<div class="modal" id="dlg"><div class="card" id="dlgCard"></div></div>
+
+<div id="admin">
+  <div class="ahead">
+    <h1>Booth settings</h1>
+    <button id="aFull">Fullscreen</button>
+    <button id="aClose">Back to booth</button>
+  </div>
+  <div class="tabs" id="aTabs">
+    <button data-t="timer" class="on">Booking timer</button>
+    <button data-t="design">Design &amp; layout</button>
+    <button data-t="capture">Camera &amp; modes</button>
+    <button data-t="print">Printing</button>
+    <button data-t="share">Sharing</button>
+    <button data-t="gallery">Gallery &amp; stats</button>
+  </div>
+  <div class="abody">
+
+    <div class="tab on" data-tab="timer">
+      <div class="status" id="timerStatus"></div>
+      <div class="box">
+        <label class="ck"><input type="checkbox" data-k="timer.enabled"> Only let guests use the booth during the booked time</label>
+        <div class="grid">
+          <label class="f">How the time is set
+            <select data-k="timer.mode">
+              <option value="window">Booking window (start and end time)</option>
+              <option value="duration">Countdown from when I press Start</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid" id="tWindow">
+          <label class="f">Booth opens at<input type="datetime-local" data-k="timer.start"></label>
+          <label class="f">Booth closes at<input type="datetime-local" data-k="timer.end"></label>
+        </div>
+        <div id="tDuration">
+          <div class="grid">
+            <label class="f">Hire length (minutes)<input type="number" min="1" step="1" data-k="timer.durationMin"></label>
+          </div>
+          <div class="btns" style="margin-bottom:14px"><button class="pri" id="tStart">Start the countdown now</button><button id="tReset">Reset countdown</button></div>
+        </div>
+        <h3>Client extended the booking?</h3>
+        <div class="btns"><button data-ext="15">+15 min</button><button data-ext="30">+30 min</button><button data-ext="60">+1 hour</button><button class="danger" id="tEndNow">Close the booth now</button></div>
+      </div>
+      <div class="box">
+        <h3>What guests see</h3>
+        <div class="grid">
+          <label class="ck"><input type="checkbox" data-k="timer.showRemaining"> Show time left on the start screen</label>
+          <label class="f">Warn guests when this many minutes are left<input type="number" min="0" data-k="timer.warnMin"></label>
+          <label class="f">Title when time is up<input data-k="timer.expiredTitle"></label>
+          <label class="f">Message when time is up<textarea data-k="timer.expiredMsg"></textarea></label>
+          <label class="f">Title before opening<input data-k="timer.beforeTitle"></label>
+          <label class="f">Message before opening<textarea data-k="timer.beforeMsg"></textarea></label>
+        </div>
+        <p class="help">You can use {start}, {end} and {event} in messages. The timer uses this computer's clock, so check it is right before the event.</p>
+      </div>
+      <div class="box">
+        <h3>Operator access</h3>
+        <div class="grid"><label class="f">Operator PIN (numbers only)<input inputmode="numeric" data-k="pin"></label></div>
+        <p class="help">Open these settings by tapping the top-left corner of the screen 5 times quickly, or press F2.</p>
+      </div>
+    </div>
+
+    <div class="tab" data-tab="design">
+      <div class="grid">
+        <label class="f">Print layout
+          <select data-k="layout"><option value="strip">2×6 photo strip</option><option value="postcard">4×6 postcard</option></select>
+        </label>
+        <label class="f">Photos per print
+          <select data-k="capture.shots"><option value="1">1 (postcard only)</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select>
+        </label>
+        <label class="f">Event title<input data-k="design.title"></label>
+        <label class="f">Second line (date, hashtag)<input data-k="design.subtitle"></label>
+        <label class="f">Start button text<input data-k="design.startText"></label>
+        <label class="f">Lettering style
+          <select data-k="design.font"><option value="elegant">Elegant serif</option><option value="script">Script</option><option value="modern">Clean modern</option><option value="bold">Bold geometric</option></select>
+        </label>
+        <label class="f">Background colour<input type="color" data-k="design.bg"></label>
+        <label class="f">Text colour<input type="color" data-k="design.ink"></label>
+        <label class="f">Accent colour<input type="color" data-k="design.accent"></label>
+        <label class="ck"><input type="checkbox" data-k="design.showText"> Print the title text on the design</label>
+        <label class="ck"><input type="checkbox" data-k="design.border"> Thin accent border around photos</label>
+      </div>
+      <div class="box">
+        <h3>Your own artwork</h3>
+        <p class="help">Upload a PNG frame made in Canva or Photoshop. Leave the photo areas transparent. Download the template first so the photo areas line up. The video frame is used on boomerangs and videos so they match the print.</p>
+        <div class="grid">
+          <div class="f">Background image (under the photos)<input type="file" accept="image/*" data-up="bgImage"><button data-rm="bgImage">Remove</button></div>
+          <div class="f">Print frame PNG (over the photos)<input type="file" accept="image/png,image/webp" data-up="overlay"><button data-rm="overlay">Remove</button></div>
+          <div class="f">Boomerang &amp; video frame PNG<input type="file" accept="image/png,image/webp" data-up="videoOverlay"><button data-rm="videoOverlay">Remove</button></div>
+        </div>
+        <div class="btns"><button id="tplPhoto">Download print template</button><button id="tplVideo">Download video template</button></div>
+      </div>
+      <div class="box">
+        <h3>Preview</h3>
+        <div class="previews"><canvas id="pvPhoto"></canvas><canvas id="pvVideo"></canvas></div>
+      </div>
+    </div>
+
+    <div class="tab" data-tab="capture">
+      <div class="box">
+        <h3>Camera</h3>
+        <div class="grid">
+          <label class="f">Camera to use<select id="camSel"></select></label>
+          <label class="ck"><input type="checkbox" data-k="camera.mirror"> Mirror the live preview (like a mirror)</label>
+          <label class="ck"><input type="checkbox" data-k="camera.mirrorSaved"> Mirror the saved photos too</label>
+        </div>
+        <div class="btns"><button id="camRefresh">Refresh camera list</button><span class="help" id="camInfo"></span></div>
+        <p class="help" style="margin-top:10px">To use a DSLR, connect it so it shows up as a webcam: Canon EOS Webcam Utility, Nikon Webcam Utility, Sony Imaging Edge Webcam, or an HDMI capture card such as Elgato Cam Link with the camera's clean HDMI output. Then press Refresh and pick it here.</p>
+      </div>
+      <div class="box">
+        <h3>What guests can make</h3>
+        <div class="grid">
+          <label class="ck"><input type="checkbox" data-k="modes.photo"> Photos (strip or postcard)</label>
+          <label class="ck"><input type="checkbox" data-k="modes.boomerang"> Boomerang</label>
+          <label class="ck"><input type="checkbox" data-k="modes.video"> Video message</label>
+        </div>
+      </div>
+      <div class="box">
+        <h3>Filters guests can choose</h3>
+        <div class="grid" id="filterToggles"></div>
+        <div class="grid"><label class="f">Filter picked by default<select data-k="capture.defaultFilter" id="defFilter"></select></label></div>
+      </div>
+      <div class="box">
+        <h3>Timing</h3>
+        <div class="grid">
+          <label class="f">Countdown before first photo (seconds)<input type="number" min="0" max="10" data-k="capture.countdown"></label>
+          <label class="f">Countdown between photos (seconds)<input type="number" min="0" max="10" data-k="capture.between"></label>
+          <label class="f">Boomerang capture length (seconds)<input type="number" min="0.8" max="3" step="0.1" data-k="capture.boomerangSec"></label>
+          <label class="f">Video length (seconds)<input type="number" min="3" max="60" data-k="capture.videoSec"></label>
+          <label class="f">Go back to start screen after (seconds)<input type="number" min="10" max="300" data-k="capture.reviewTimeout"></label>
+          <label class="ck"><input type="checkbox" data-k="capture.videoAudio"> Record sound in videos (uses the microphone)</label>
+          <label class="ck"><input type="checkbox" data-k="capture.sounds"> Countdown beeps</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab" data-tab="print">
+      <div class="status" id="printStatus"></div>
+      <div class="box">
+        <div class="grid">
+          <label class="ck"><input type="checkbox" data-k="print.enabled"> Guests can print</label>
+          <label class="ck"><input type="checkbox" data-k="print.limitOn"> Limit total prints for this event</label>
+          <label class="f">Total print limit<input type="number" min="0" data-k="print.limit"></label>
+          <label class="f">Most copies a guest can print of one photo<input type="number" min="1" max="10" data-k="print.maxCopies"></label>
+          <label class="ck"><input type="checkbox" data-k="print.stripPairs"> Print strips 2 per 4×6 sheet (for printers that cut strips)</label>
+          <label class="f">Message when the limit is reached<textarea data-k="print.limitMsg"></textarea></label>
+        </div>
+        <div class="btns"><button class="danger" id="resetPrints">Reset print counter</button></div>
+      </div>
+      <div class="box">
+        <h3>Silent printing</h3>
+        <p class="help">Set your photo printer (for example a DNP) as the Windows default printer with 4×6 paper. Then start Chrome with the <b>--kiosk-printing</b> flag so prints go straight to the printer without the print dialog. Add <b>--kiosk</b> as well for a locked fullscreen booth.</p>
+      </div>
+    </div>
+
+    <div class="tab" data-tab="share">
+      <div class="box">
+        <div class="grid">
+          <label class="ck"><input type="checkbox" data-k="share.airdrop"> AirDrop / share button (iPad, iPhone, Mac and Windows share menu)</label>
+          <label class="ck"><input type="checkbox" data-k="share.email"> Email button</label>
+          <label class="ck"><input type="checkbox" data-k="share.sms"> Text message button</label>
+          <label class="ck"><input type="checkbox" data-k="share.download"> Download button</label>
+          <label class="f">Sending service web address (optional)<input type="url" placeholder="https://…" data-k="share.webhook"></label>
+        </div>
+        <p class="help">Email and text need a sending service. Without one, the booth saves each request in the list below with the photo, and you can export it and send after the event. With one (for example a Make.com, Zapier or Twilio webhook), the booth posts the file, the address and the channel straight to it.</p>
+      </div>
+      <div class="box">
+        <h3>Email and text requests</h3>
+        <div class="btns" style="margin-bottom:10px"><button id="qExport">Export list (CSV)</button><button id="qSend">Send waiting items now</button><button class="danger" id="qClear">Clear list</button></div>
+        <div class="scroll"><table class="q"><thead><tr><th>Time</th><th>Channel</th><th>Send to</th><th>File</th><th>Status</th></tr></thead><tbody id="qBody"></tbody></table></div>
+      </div>
+    </div>
+
+    <div class="tab" data-tab="gallery">
+      <div class="stats" id="stats"></div>
+      <div class="btns" style="margin-bottom:14px"><button id="galAll">Download everything</button><button class="danger" id="galClear">Delete all photos and videos</button></div>
+      <div class="gal" id="gal"></div>
+    </div>
+
+  </div>
+</div>
+
+<div id="printArea"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const pad=n=>String(n).padStart(2,'0');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const dtLocal=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const clock=t=>new Date(t).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+const dayClock=t=>new Date(t).toLocaleString([], {weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+const dur=ms=>{ms=Math.max(0,ms);const s=Math.floor(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h?`${h}:${pad(m)}:${pad(x)}`:`${m}:${pad(x)}`};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+const toBlob=(c,t,q)=>new Promise(r=>c.toBlob(r,t,q));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+/* ---------- settings & state ---------- */
+const t18=new Date();t18.setHours(18,0,0,0);const t23=new Date();t23.setHours(23,0,0,0);
+const DEF={
+  pin:'1234',
+  timer:{enabled:false,mode:'window',start:dtLocal(t18),end:dtLocal(t23),durationMin:180,showRemaining:true,warnMin:10,
+    expiredTitle:'Photobooth time has expired',expiredMsg:'Thank you for celebrating with us. Your photos are on their way!',
+    beforeTitle:'Opening soon',beforeMsg:'The photobooth opens at {start}.'},
+  layout:'strip',
+  design:{title:'Sarah & Tom',subtitle:'14 December 2026',startText:'Tap to start',font:'elegant',bg:'#15131a',ink:'#f6efe3',accent:'#c9a45c',showText:true,border:true},
+  capture:{shots:3,countdown:3,between:3,boomerangSec:1.6,videoSec:8,videoAudio:false,reviewTimeout:60,sounds:true,defaultFilter:'none'},
+  modes:{photo:true,boomerang:true,video:true},
+  filters:{none:true,glam:true,glambw:true,bw:true,vintage:true,warm:true,cool:false,vivid:false},
+  camera:{deviceId:'',mirror:true,mirrorSaved:false},
+  print:{enabled:true,limitOn:true,limit:200,maxCopies:2,stripPairs:true,limitMsg:'The print limit for this event has been reached. You can still share your photos digitally.'},
+  share:{airdrop:true,email:true,sms:true,download:true,webhook:''}
+};
+const merge=(a,b)=>{for(const k in b){if(b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])&&a[k]&&typeof a[k]==='object')merge(a[k],b[k]);else if(k in a)a[k]=b[k]}return a};
+const load=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v?merge(structuredClone(d),v):structuredClone(d)}catch(e){return structuredClone(d)}};
+const S=load('pb_settings',DEF);
+const ST=load('pb_state',{printsUsed:0,startedAt:0,sessions:0,captures:[],queue:[]});
+if(!Array.isArray(ST.captures))ST.captures=[];if(!Array.isArray(ST.queue))ST.queue=[];
+const saveS=()=>{try{localStorage.setItem('pb_settings',JSON.stringify(S))}catch(e){}};
+const saveST=()=>{try{localStorage.setItem('pb_state',JSON.stringify(ST))}catch(e){}};
+const getP=(o,p)=>p.split('.').reduce((a,k)=>a==null?a:a[k],o);
+const setP=(o,p,v)=>{const ks=p.split('.');let a=o;for(let i=0;i<ks.length-1;i++)a=a[ks[i]];a[ks[ks.length-1]]=v};
+
+/* ---------- image storage (IndexedDB) ---------- */
+const idb={db:null,
+  open(){if(this.db)return Promise.resolve(this.db);return new Promise((res,rej)=>{const r=indexedDB.open('photobooth',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>{this.db=r.result;res(r.result)};r.onerror=()=>rej(r.error)})},
+  async op(mode,fn){try{const db=await this.open();return await new Promise((res,rej)=>{const t=db.transaction('kv',mode);const q=fn(t.objectStore('kv'));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error)})}catch(e){return null}},
+  get(k){return this.op('readonly',s=>s.get(k))},set(k,v){return this.op('readwrite',s=>s.put(v,k))},del(k){return this.op('readwrite',s=>s.delete(k))}
+};
+const IMG={};
+const blobImg=b=>new Promise(r=>{if(!b)return r(null);const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=URL.createObjectURL(b)});
+async function loadArt(){for(const k of ['bgImage','overlay','videoOverlay'])IMG[k]=await blobImg(await idb.get('art:'+k))}
+
+/* ---------- filters ---------- */
+const FILTERS={
+  none:{n:'Natural',css:'none'},
+  glam:{n:'Glam',css:'brightness(1.08) contrast(1.06) saturate(.92)',glow:.38},
+  glambw:{n:'Glam B&W',css:'grayscale(1) brightness(1.1) contrast(1.15)',glow:.42},
+  bw:{n:'Black & white',css:'grayscale(1) contrast(1.22)'},
+  vintage:{n:'Vintage',css:'sepia(.5) contrast(1.05) saturate(.85) brightness(1.03)'},
+  warm:{n:'Warm',css:'sepia(.18) saturate(1.25) brightness(1.04)'},
+  cool:{n:'Cool',css:'saturate(.85) hue-rotate(-10deg) brightness(1.04)'},
+  vivid:{n:'Vivid',css:'saturate(1.45) contrast(1.1)'}
+};
+const HAS_CF='filter' in CanvasRenderingContext2D.prototype;
+const FONTS={elegant:'"Didot","Bodoni 72","Bodoni MT",Georgia,"Times New Roman",serif',script:'"Snell Roundhand","Segoe Script","Brush Script MT","Lucida Handwriting",cursive',modern:'"Avenir Next","Segoe UI","Helvetica Neue",Arial,sans-serif',bold:'"Futura","Century Gothic","Trebuchet MS",Arial,sans-serif'};
+
+/* ---------- layouts (300 dpi) ---------- */
+function photoLayout(){
+  let n=+S.capture.shots||3;
+  if(S.layout==='strip'){
+    n=Math.max(2,Math.min(4,n));const W=600,H=1800,m=36,g=22,F=300,sw=W-2*m,avail=H-m-F;
+    const sh=Math.floor(Math.min(sw*.75,(avail-g*(n-1))/n)),tot=n*sh+(n-1)*g,y0=m+(avail-tot)/2;
+    return {W,H,slots:Array.from({length:n},(_,i)=>({x:m,y:Math.round(y0+i*(sh+g)),w:sw,h:sh})),footer:{x:0,y:H-F,w:W,h:F}};
+  }
+  n=Math.max(1,Math.min(4,n));const W=1800,H=1200,m=50,g=30,F=190,A={x:m,y:m,w:W-2*m,h:H-m-F};let s;
+  if(n===1)s=[A];
+  else if(n===2){const w=(A.w-g)/2;s=[{x:A.x,y:A.y,w,h:A.h},{x:A.x+w+g,y:A.y,w,h:A.h}]}
+  else if(n===3){const lw=Math.round((A.w-g)*.62),rw=A.w-g-lw,h=(A.h-g)/2;s=[{x:A.x,y:A.y,w:lw,h:A.h},{x:A.x+lw+g,y:A.y,w:rw,h},{x:A.x+lw+g,y:A.y+h+g,w:rw,h}]}
+  else{const w=(A.w-g)/2,h=(A.h-g)/2;s=[0,1,2,3].map(i=>({x:A.x+(i%2)*(w+g),y:A.y+Math.floor(i/2)*(h+g),w,h}))}
+  return {W,H,slots:s.map(r=>({x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.w),h:Math.round(r.h)})),footer:{x:0,y:H-F,w:W,h:F}};
+}
+function videoLayout(){
+  if(S.layout==='strip'){const W=720,H=1280,m=30,F=210;return {W,H,slots:[{x:m,y:m,w:W-2*m,h:H-m-F}],footer:{x:0,y:H-F,w:W,h:F}}}
+  const W=1200,H=800,m=34,F=130;return {W,H,slots:[{x:m,y:m,w:W-2*m,h:H-m-F}],footer:{x:0,y:H-F,w:W,h:F}};
+}
+
+/* ---------- drawing ---------- */
+function drawCover(x,src,sw,sh,r,mirror){
+  const sa=sw/sh,ra=r.w/r.h;let cw,ch;if(sa>ra){ch=sh;cw=sh*ra}else{cw=sw;ch=sw/ra}
+  x.save();x.beginPath();x.rect(r.x,r.y,r.w,r.h);x.clip();
+  if(mirror){x.translate(2*r.x+r.w,0);x.scale(-1,1)}
+  x.drawImage(src,(sw-cw)/2,(sh-ch)/2,cw,ch,r.x,r.y,r.w,r.h);x.restore();
+}
+function grayRect(x,r){const d=x.getImageData(r.x,r.y,r.w,r.h),p=d.data;for(let i=0;i<p.length;i+=4){const v=p[i]*.3+p[i+1]*.59+p[i+2]*.11;p[i]=p[i+1]=p[i+2]=v}x.putImageData(d,r.x,r.y)}
+function drawFiltered(x,src,sw,sh,r,mirror,fk,glow){
+  const f=FILTERS[fk]||FILTERS.none;
+  if(HAS_CF){
+    x.filter=f.css;drawCover(x,src,sw,sh,r,mirror);
+    if(glow&&f.glow){x.filter=`${f.css} blur(${Math.max(3,Math.round(r.w/80))}px) brightness(1.18)`;x.globalAlpha=f.glow;x.globalCompositeOperation='screen';drawCover(x,src,sw,sh,r,mirror);x.globalAlpha=1;x.globalCompositeOperation='source-over'}
+    x.filter='none';
+  }else{drawCover(x,src,sw,sh,r,mirror);if(f.css.includes('grayscale'))grayRect(x,r)}
+}
+function paintBg(x,L){x.fillStyle=S.design.bg;x.fillRect(0,0,L.W,L.H);if(IMG.bgImage)drawCover(x,IMG.bgImage,IMG.bgImage.naturalWidth,IMG.bgImage.naturalHeight,{x:0,y:0,w:L.W,h:L.H},false)}
+function fit(x,t,maxW,size,fam,wt){do{x.font=`${wt} ${size}px ${fam}`;if(x.measureText(t).width<=maxW)break;size-=2}while(size>12);return size}
+function paintFront(x,L,kind){
+  if(S.design.border){x.strokeStyle=S.design.accent;x.lineWidth=Math.max(2,L.W/300);L.slots.forEach(r=>x.strokeRect(r.x-x.lineWidth/2,r.y-x.lineWidth/2,r.w+x.lineWidth,r.h+x.lineWidth))}
+  const ov=kind==='video'?IMG.videoOverlay:IMG.overlay;if(ov)x.drawImage(ov,0,0,L.W,L.H);
+  if(!S.design.showText||!L.footer)return;
+  const f=L.footer,fam=FONTS[S.design.font]||FONTS.elegant,cx=f.x+f.w/2,t=S.design.title||'',s=S.design.subtitle||'';
+  x.textAlign='center';x.textBaseline='middle';
+  x.fillStyle=S.design.accent;x.fillRect(cx-f.w*.08,f.y+f.h*.14,f.w*.16,Math.max(2,f.h*.012));
+  const ts=fit(x,t,f.w*.86,Math.round(f.h*.32),fam,'600');const ss=Math.round(Math.min(ts*.42,f.h*.13));const ty=f.y+f.h*(s?.46:.55);
+  x.fillStyle=S.design.ink;x.font=`600 ${ts}px ${fam}`;x.fillText(t,cx,ty);
+  if(s){x.fillStyle=S.design.accent;x.font=`500 ${ss}px ${FONTS.modern}`;x.fillText(s,cx,ty+ts*.55+ss*.85)}
+}
+function composePhoto(shots,fk){
+  const L=photoLayout(),c=mk(L.W,L.H),x=c.getContext('2d');paintBg(x,L);
+  L.slots.forEach((r,i)=>{const s=shots[i]||shots[shots.length-1];drawFiltered(x,s,s.width,s.height,r,S.camera.mirrorSaved,fk,true)});
+  paintFront(x,L,'photo');return c;
+}
+
+/* ---------- camera ---------- */
+const cam=$('#cam');let stream=null,demo=false,demoTimer=0;
+function demoStream(){
+  const c=mk(1280,720),x=c.getContext('2d');let t=0;
+  clearInterval(demoTimer);demoTimer=setInterval(()=>{t+=1/30;
+    const g=x.createLinearGradient(0,0,1280,720);g.addColorStop(0,'#3b2f4a');g.addColorStop(1,'#a46a5a');x.fillStyle=g;x.fillRect(0,0,1280,720);
+    [[440,'#f2c9a8'],[760,'#d9a184']].forEach(([cx,col],i)=>{const y=330+Math.sin(t*2+i)*18,dx=Math.sin(t*1.3+i*2)*30;
+      x.fillStyle='#2a2230';x.beginPath();x.ellipse(cx+dx,y+260,150,150,0,Math.PI,0);x.fill();
+      x.fillStyle=col;x.beginPath();x.arc(cx+dx,y,88,0,7);x.fill();
+      x.fillStyle='#1d1820';x.beginPath();x.arc(cx+dx-30,y-10,9,0,7);x.arc(cx+dx+30,y-10,9,0,7);x.fill();
+      x.strokeStyle='#1d1820';x.lineWidth=6;x.beginPath();x.arc(cx+dx,y+18,34,.2,Math.PI-.2);x.stroke()});
+    x.fillStyle='rgba(255,255,255,.8)';x.font='600 28px sans-serif';x.textAlign='left';x.fillText('Demo camera  '+new Date().toLocaleTimeString(),30,50);
+  },1000/30);
+  return c.captureStream(30);
+}
+async function startCamera(){
+  if(stream)stream.getTracks().forEach(t=>t.stop());clearInterval(demoTimer);
+  try{
+    if(S.camera.deviceId==='demo')throw new Error('demo');
+    const v={width:{ideal:1920},height:{ideal:1080}};if(S.camera.deviceId)v.deviceId={exact:S.camera.deviceId};
+    stream=await navigator.mediaDevices.getUserMedia({video:v,audio:false});demo=false;
+  }catch(e){stream=demoStream();demo=true;if(S.camera.deviceId!=='demo')toast('No camera found, so the demo camera is on. Pick a camera in settings.')}
+  cam.srcObject=stream;cam.muted=true;try{await cam.play()}catch(e){}
+  if(!cam.videoWidth)await new Promise(r=>{cam.onloadedmetadata=r;setTimeout(r,2000)});
+  styleCam();camInfo();
+}
+function styleCam(){cam.style.transform=S.camera.mirror?'scaleX(-1)':'';}
+function camInfo(){const el=$('#camInfo');if(el)el.textContent=demo?'Using the demo camera.':`Live: ${cam.videoWidth}×${cam.videoHeight}`}
+function grab(maxW){const w=cam.videoWidth||1280,h=cam.videoHeight||720,k=maxW?Math.min(1,maxW/w):1,c=mk(Math.round(w*k),Math.round(h*k));c.getContext('2d').drawImage(cam,0,0,c.width,c.height);return c}
+async function listCams(){
+  const sel=$('#camSel');let devs=[];try{devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput')}catch(e){}
+  sel.innerHTML=`<option value="">First camera found</option>`+devs.map((d,i)=>`<option value="${esc(d.deviceId)}">${esc(d.label||'Camera '+(i+1))}</option>`).join('')+`<option value="demo">Demo camera (no hardware)</option>`;
+  sel.value=S.camera.deviceId;if(sel.value!==S.camera.deviceId)sel.value='';
+}
+
+/* ---------- sound ---------- */
+let AC=null;
+function beep(f=880,d=.12){if(!S.capture.sounds)return;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=f;g.gain.setValueAtTime(.25,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
+
+/* ---------- screens ---------- */
+let cur='attract',busy=false,sel={mode:'photo',filter:'none'};
+function show(id){cur=id;$$('.screen').forEach(s=>s.classList.toggle('on',s.id==='sc-'+id))}
+function toast(m,ms=3500){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',ms)}
+function applyTheme(){
+  const r=document.documentElement.style;r.setProperty('--bg',S.design.bg);r.setProperty('--ink',S.design.ink);r.setProperty('--accent',S.design.accent);r.setProperty('--font',FONTS[S.design.font]||FONTS.elegant);
+  r.setProperty('--bgimg',IMG.bgImage?`url("${IMG.bgImage.src}")`:'none');
+  $('#attTitle').textContent=S.design.title;$('#attSub').textContent=S.design.subtitle;$('#btnStart').textContent=S.design.startText||'Tap to start';
+  $('#attHint').textContent=S.pin==='1234'?'Operator: tap the top-left corner 5 times for settings (PIN 1234 – please change it)':'';
+}
+function enabledModes(){return ['photo','boomerang','video'].filter(m=>S.modes[m])}
+function enabledFilters(){return Object.keys(FILTERS).filter(k=>S.filters[k])}
+const MODE_TXT={photo:['Photos',()=>S.layout==='strip'?'Photo strip':'Postcard'],boomerang:['Boomerang',()=>'Back-and-forth loop'],video:['Video',()=>`${S.capture.videoSec}s message`]};
+
+function goSetup(){
+  const ms=enabledModes();if(!ms.length){toast('No capture modes are switched on. Turn one on in settings.');return}
+  if(!ms.includes(sel.mode))sel.mode=ms[0];
+  const fs=enabledFilters();if(!fs.includes(sel.filter))sel.filter=fs.includes(S.capture.defaultFilter)?S.capture.defaultFilter:(fs[0]||'none');
+  $('#modeBtns').innerHTML=ms.map(m=>`<button data-m="${m}" class="${m===sel.mode?'on':''}">${MODE_TXT[m][0]}<small>${esc(MODE_TXT[m][1]())}</small></button>`).join('');
+  $('#filterChips').innerHTML=fs.map(k=>`<button data-f="${k}" class="${k===sel.filter?'on':''}">${FILTERS[k].n}</button>`).join('');
+  $('#filterChips').parentElement.querySelector('h3:nth-of-type(2)').style.display=fs.length>1?'':'none';
+  $('#setupStage').prepend(cam);cam.style.filter=FILTERS[sel.filter].css;show('setup');armIdle(90);
+}
+$('#modeBtns').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;sel.mode=b.dataset.m;$$('#modeBtns button').forEach(x=>x.classList.toggle('on',x===b))});
+$('#filterChips').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;sel.filter=b.dataset.f;cam.style.filter=FILTERS[sel.filter].css;$$('#filterChips button').forEach(x=>x.classList.toggle('on',x===b))});
+$('#btnStart').onclick=()=>{beep(660,.05);if(status().state!=='open'&&S.timer.enabled)return checkLock();ST.sessions++;saveST();wake();goSetup()};
+$('#btnBack').onclick=()=>goHome();
+$('#btnGo').onclick=()=>run();
+
+let idleT=0;function armIdle(sec){clearTimeout(idleT);idleT=setTimeout(()=>{if(!busy&&(cur==='setup'||cur==='review'))goHome()},sec*1000)}
+document.addEventListener('pointerdown',()=>{if(cur==='review')armIdle(+S.capture.reviewTimeout||60);else if(cur==='setup')armIdle(90)},true);
+
+/* ---------- capture flows ---------- */
+const countEl=$('#countNum'),capLabel=$('#capLabel');
+async function countdown(n){for(let i=n;i>0;i--){countEl.textContent=i;countEl.classList.remove('pop');void countEl.offsetWidth;countEl.classList.add('pop');beep(i===1?990:740,.1);await sleep(1000)}countEl.textContent='';countEl.classList.remove('pop')}
+function flash(){const f=$('#flash');f.classList.remove('go');void f.offsetWidth;f.classList.add('go');beep(1500,.05)}
+function prepCapture(vid){const st=$('#capStage');st.prepend(cam);cam.style.filter=vid?'none':FILTERS[sel.filter].css;st.classList.toggle('vid',!!vid);$('#capThumbs').innerHTML='';capLabel.textContent='';$('#recDot').style.display='none';$('#bar').style.display='none';show('capture')}
+
+async function run(){
+  if(busy)return;busy=true;clearTimeout(idleT);
+  try{
+    let res;
+    if(sel.mode==='photo')res=await runPhoto();else if(sel.mode==='boomerang')res=await runBoomerang();else res=await runVideo();
+    await review(res);
+  }catch(e){console.error(e);toast('Something went wrong: '+(e.message||e));goHome()}
+  finally{busy=false;stopLive()}
+}
+async function runPhoto(){
+  prepCapture(false);const L=photoLayout(),n=L.slots.length,shots=[];
+  for(let i=0;i<n;i++){
+    capLabel.textContent=n>1?`Photo ${i+1} of ${n}`:'Get ready';
+    await countdown(i===0?+S.capture.countdown:+S.capture.between);
+    const s=grab();shots.push(s);flash();
+    const th=mk(160,Math.round(160*s.height/s.width));th.getContext('2d').drawImage(s,0,0,th.width,th.height);const im=new Image();im.src=th.toDataURL('image/jpeg',.7);$('#capThumbs').append(im);
+    await sleep(700);
+  }
+  show('process');$('#procMsg').textContent='Creating your photos…';await sleep(60);
+  const c=composePhoto(shots,sel.filter);const blob=await toBlob(c,'image/jpeg',.93);
+  return {kind:'photo',blob,canvas:c,ext:'jpg'};
+}
+function pickMime(audio){const l=audio?['video/mp4','video/webm;codecs=vp9,opus','video/webm']:['video/mp4;codecs=avc1.42E01E','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];return window.MediaRecorder?(l.find(m=>MediaRecorder.isTypeSupported(m))||''):null}
+function record(canvas,drawFrame,ms,extraTracks,onTick){
+  const mime=pickMime(extraTracks&&extraTracks.length);if(mime===null)throw new Error('This browser cannot record video. Use Chrome or Edge.');
+  const st=canvas.captureStream(30);(extraTracks||[]).forEach(t=>st.addTrack(t));
+  const rec=new MediaRecorder(st,mime?{mimeType:mime,videoBitsPerSecond:8e6}:{videoBitsPerSecond:8e6}),chunks=[];
+  rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+  return new Promise((res,rej)=>{
+    rec.onstop=()=>{const type=(rec.mimeType||mime||'video/webm').split(';')[0];res({blob:new Blob(chunks,{type}),ext:type.includes('mp4')?'mp4':'webm'})};
+    rec.onerror=e=>rej(e.error||e);
+    drawFrame(0);rec.start(250);const t0=performance.now();
+    const tick=()=>{const t=performance.now()-t0;drawFrame(t);onTick&&onTick(t);if(t<ms)requestAnimationFrame(tick);else setTimeout(()=>rec.stop(),120)};
+    requestAnimationFrame(tick);
+  });
+}
+async function runBoomerang(){
+  prepCapture(false);capLabel.textContent='Get ready to move!';
+  await countdown(+S.capture.countdown);capLabel.textContent='Move! Wave! Jump!';
+  const fps=15,n=Math.round((+S.capture.boomerangSec||1.6)*fps),frames=[],bar=$('#bar');bar.style.display='block';
+  for(let i=0;i<n;i++){const t=performance.now();frames.push(grab(1280));bar.firstChild.style.width=((i+1)/n*100)+'%';await sleep(Math.max(0,1000/fps-(performance.now()-t)))}
+  flash();show('process');$('#procMsg').textContent='Making your boomerang…';await sleep(60);
+  const L=videoLayout(),r=L.slots[0];
+  const pre=frames.map(f=>{const c=mk(r.w,r.h),x=c.getContext('2d');drawFiltered(x,f,f.width,f.height,{x:0,y:0,w:r.w,h:r.h},S.camera.mirrorSaved,sel.filter,true);return c});
+  const seq=pre.concat(pre.slice(1,-1).reverse()),out=mk(L.W,L.H),x=out.getContext('2d'),pfps=24,loops=3,total=seq.length*loops/pfps*1000;
+  const v=await record(out,t=>{const i=Math.floor(t/1000*pfps)%seq.length;paintBg(x,L);x.drawImage(seq[i],r.x,r.y);paintFront(x,L,'video')},total);
+  return {kind:'boomerang',blob:v.blob,ext:v.ext};
+}
+let liveRaf=0;function stopLive(){cancelAnimationFrame(liveRaf);liveRaf=0}
+async function runVideo(){
+  prepCapture(true);const L=videoLayout(),r=L.slots[0],live=$('#live');live.width=L.W;live.height=L.H;const x=live.getContext('2d');
+  const draw=()=>{paintBg(x,L);drawFiltered(x,cam,cam.videoWidth||1280,cam.videoHeight||720,r,S.camera.mirrorSaved,sel.filter,false);paintFront(x,L,'video')};
+  const loop=()=>{draw();liveRaf=requestAnimationFrame(loop)};loop();
+  let mic=null;
+  if(S.capture.videoAudio){try{mic=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){toast('Microphone not available, recording without sound.')}}
+  capLabel.textContent='Get ready to say something!';await countdown(+S.capture.countdown);stopLive();
+  capLabel.textContent='';const rd=$('#recDot'),secs=+S.capture.videoSec||8;rd.style.display='flex';
+  try{
+    const v=await record(live,()=>draw(),secs*1000,mic?mic.getAudioTracks():[],t=>{$('#recT').textContent=Math.ceil(secs-t/1000)+'s'});
+    return {kind:'video',blob:v.blob,ext:v.ext};
+  }finally{rd.style.display='none';if(mic)mic.getTracks().forEach(t=>t.stop())}
+}
+
+/* ---------- review, print, share ---------- */
+let R=null,resultURL='';
+async function review(res){
+  const id=uid(),slug=(S.design.title||'photobooth').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'photobooth';
+  const name=`${slug}-${res.kind}-${id}.${res.ext}`;
+  R={...res,id,name,printed:0};
+  ST.captures.push({id,kind:res.kind,name,type:res.blob.type,time:Date.now(),filter:sel.filter});saveST();idb.set('cap:'+id,res.blob);
+  if(resultURL)URL.revokeObjectURL(resultURL);resultURL=URL.createObjectURL(res.blob);
+  $('#result').innerHTML=res.kind==='photo'?`<img alt="Your photo" src="${resultURL}">`:`<video src="${resultURL}" autoplay loop muted playsinline></video>`;
+  $('#sc-review h2').textContent=res.kind==='photo'?'Looking good!':res.kind==='boomerang'?'Boomerang ready!':'Video ready!';
+  $('#btnShare').style.display=S.share.airdrop?'':'none';$('#btnEmail').style.display=S.share.email?'':'none';
+  $('#btnSms').style.display=S.share.sms?'':'none';$('#btnDownload').style.display=S.share.download?'':'none';
+  $('#shareNote').textContent='';updatePrintBtn();show('review');armIdle(+S.capture.reviewTimeout||60);
+}
+function printsLeft(){return S.print.limitOn?Math.max(0,(+S.print.limit||0)-ST.printsUsed):Infinity}
+function updatePrintBtn(){
+  const b=$('#btnPrint'),n=$('#printNote');
+  if(!R||R.kind!=='photo'||!S.print.enabled){b.style.display='none';n.textContent=R&&R.kind!=='photo'?'Videos and boomerangs can be shared digitally.':'';return}
+  b.style.display='';const left=printsLeft(),mine=(+S.print.maxCopies||1)-R.printed;
+  if(left<=0){b.disabled=true;n.textContent=S.print.limitMsg}
+  else if(mine<=0){b.disabled=true;n.textContent='You have printed the most copies allowed for this photo.'}
+  else{b.disabled=false;n.textContent=R.printed?`Printed ${R.printed}. You can print ${Math.min(mine,left)} more.`:''}
+}
+function dialog(html){$('#dlgCard').innerHTML=html;$('#dlg').classList.add('on')}
+function closeDlg(){$('#dlg').classList.remove('on')}
+$('#dlg').addEventListener('click',e=>{if(e.target.id==='dlg'||e.target.closest('[data-close]'))closeDlg()});
+$('#btnPrint').onclick=()=>{
+  const max=Math.min((+S.print.maxCopies||1)-R.printed,printsLeft());if(max<=0)return updatePrintBtn();
+  let n=1;
+  dialog(`<h2>How many copies?</h2><div class="stepper"><button id="cm">−</button><span id="cn">1</span><button id="cp">+</button></div><p class="note">Up to ${max===Infinity?'':max} cop${max===1?'y':'ies'}.${S.layout==='strip'&&S.print.stripPairs?' Each copy gives you 2 strips.':''}</p><button class="big" id="cgo">Print</button><button class="ghost" data-close>Cancel</button>`);
+  const upd=()=>$('#cn').textContent=n;
+  $('#cm').onclick=()=>{n=Math.max(1,n-1);upd()};$('#cp').onclick=()=>{n=Math.min(max,n+1);upd()};
+  $('#cgo').onclick=()=>{closeDlg();doPrint(n)};
+};
+async function doPrint(n){
+  const src=R.canvas;let sheet=src,page='4in 6in';
+  if(S.layout==='strip'){if(S.print.stripPairs){sheet=mk(1200,1800);const x=sheet.getContext('2d');x.drawImage(src,0,0);x.drawImage(src,600,0)}else page='2in 6in'}
+  else page='6in 4in';
+  $('#pageStyle').textContent=`@page{size:${page};margin:0}`;
+  const url=sheet.toDataURL('image/jpeg',.95);$('#printArea').innerHTML=Array.from({length:n},()=>`<img src="${url}" alt="">`).join('');
+  await sleep(150);
+  try{window.print()}catch(e){toast('Printing is not available here.');return}
+  R.printed+=n;ST.printsUsed+=n;saveST();updatePrintBtn();toast(n>1?`Printing ${n} copies…`:'Printing…');
+}
+function fileOf(){return new File([R.blob],R.name,{type:R.blob.type})}
+$('#btnShare').onclick=async()=>{
+  const f=fileOf();
+  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:S.design.title})}catch(e){if(e.name!=='AbortError')toast('Sharing did not work on this device.')}}
+  else toast('AirDrop and sharing work when the booth runs on an iPad, iPhone or Mac in Safari, or the Windows share menu in Chrome or Edge.',5000);
+};
+$('#btnDownload').onclick=()=>download(R.blob,R.name);
+function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
+function askAddr(ch){
+  const email=ch==='email';
+  dialog(`<h2>${email?'Email':'Text'} it to me</h2><form id="af"><input id="ai" ${email?'type="email" inputmode="email" placeholder="you@example.com"':'type="tel" inputmode="tel" placeholder="04xx xxx xxx"'} autocomplete="off" required></form><p class="note" id="ae"></p><button class="big" id="ago">Send</button><button class="ghost" data-close>Cancel</button>`);
+  const inp=$('#ai');setTimeout(()=>inp.focus(),50);
+  const go=async e=>{e&&e.preventDefault();const v=inp.value.trim();
+    const ok=email?/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v):v.replace(/[^\d+]/g,'').length>=8;
+    if(!ok){$('#ae').textContent=email?'Please check the email address.':'Please check the phone number.';return}
+    closeDlg();const item={id:uid(),capId:R.id,file:R.name,channel:ch,to:v,time:Date.now(),status:'waiting'};ST.queue.push(item);saveST();
+    if(S.share.webhook){try{await sendItem(item,R.blob);$('#shareNote').textContent=email?'Sent! Check your inbox.':'Sent! Check your messages.'}catch(err){$('#shareNote').textContent='Saved. We will send it shortly.'}}
+    else $('#shareNote').textContent=email?'Saved. Your photo will be emailed to you shortly.':'Saved. Your photo will be texted to you shortly.';
+    saveST();renderQueue();
+  };
+  $('#af').onsubmit=go;$('#ago').onclick=go;
+}
+async function sendItem(item,blob){
+  blob=blob||await idb.get('cap:'+item.capId);if(!blob)throw new Error('missing file');
+  const fd=new FormData();fd.append('file',blob,item.file);fd.append('to',item.to);fd.append('channel',item.channel);fd.append('event',S.design.title);
+  const r=await fetch(S.share.webhook,{method:'POST',body:fd});if(!r.ok)throw new Error('HTTP '+r.status);item.status='sent';saveST();
+}
+$('#btnEmail').onclick=()=>askAddr('email');$('#btnSms').onclick=()=>askAddr('sms');
+$('#btnRetake').onclick=()=>goSetup();
+$('#btnDone').onclick=()=>goHome();
+
+function goHome(){
+  clearTimeout(idleT);closeDlg();const v=$('#result video');if(v)v.pause();$('#result').innerHTML='';
+  if(resultURL){URL.revokeObjectURL(resultURL);resultURL=''}R=null;
+  if(!checkLock())show('attract');
+}
+
+/* ---------- booking timer ---------- */
+function status(){
+  const t=S.timer,now=Date.now();if(!t.enabled)return {state:'off'};
+  let s,e;
+  if(t.mode==='window'){s=t.start?new Date(t.start).getTime():-Infinity;e=t.end?new Date(t.end).getTime():Infinity}
+  else{if(!ST.startedAt)return {state:'before',waiting:true};s=ST.startedAt;e=s+(+t.durationMin||0)*60000}
+  if(now<s)return {state:'before',s,e};if(now>=e)return {state:'expired',s,e};return {state:'open',s,e,left:e-now};
+}
+const fill=(m,st)=>String(m||'').replace(/\{start\}/g,st.s&&isFinite(st.s)?dayClock(st.s):'soon').replace(/\{end\}/g,st.e&&isFinite(st.e)?clock(st.e):'').replace(/\{event\}/g,S.design.title);
+function checkLock(){
+  const st=status();
+  if(st.state==='before'||st.state==='expired'){
+    if(busy||cur==='review')return true;
+    closeDlg();
+    $('#lockTitle').textContent=st.state==='expired'?S.timer.expiredTitle:S.timer.beforeTitle;
+    $('#lockMsg').textContent=st.waiting?'The photobooth will open shortly.':fill(st.state==='expired'?S.timer.expiredMsg:S.timer.beforeMsg,st);
+    if(cur!=='lock')show('lock');return true;
+  }
+  if(cur==='lock')show('attract');return false;
+}
+function tick(){
+  const st=status(),p=$('#timePill');
+  if(st.state==='open'&&isFinite(st.e)){const warn=st.left<=(+S.timer.warnMin||0)*60000;
+    p.style.display=S.timer.showRemaining||warn?'block':'none';p.classList.toggle('warn',warn);
+    p.textContent=warn?`Booth closes in ${dur(st.left)}`:`Open until ${clock(st.e)} · ${dur(st.left)} left`;
+  }else p.style.display='none';
+  if(cur==='setup'||cur==='attract'||cur==='lock')checkLock();
+  if($('#admin').classList.contains('on'))timerStatus();
+}
+function timerStatus(){
+  const st=status(),el=$('#timerStatus');let txt,cls='';
+  if(st.state==='off'){txt='Timer is off. Guests can use the booth at any time.';cls='off'}
+  else if(st.state==='open')txt=`Booth is open. Closes at ${dayClock(st.e)} (${dur(st.left)} left).`;
+  else if(st.state==='before'){txt=st.waiting?'Booth is closed until you press Start below.':`Booth is closed. Opens ${dayClock(st.s)}.`;cls='closed'}
+  else{txt=`Time is up. Closed since ${dayClock(st.e)}. Use an extend button to reopen.`;cls='closed'}
+  el.textContent=txt;el.className='status '+cls;
+  $('#tWindow').style.display=S.timer.mode==='window'?'':'none';$('#tDuration').style.display=S.timer.mode==='duration'?'':'none';
+}
+function extend(min){
+  const t=S.timer;
+  if(t.mode==='window'){const base=Math.max(Date.now(),t.end?new Date(t.end).getTime():Date.now());t.end=dtLocal(new Date(base+min*60000))}
+  else{if(!ST.startedAt){ST.startedAt=Date.now();t.durationMin=0}const end=ST.startedAt+t.durationMin*60000;if(end<Date.now())t.durationMin=Math.ceil((Date.now()-ST.startedAt)/60000);t.durationMin=+t.durationMin+min}
+  saveS();saveST();bindAdmin();timerStatus();toast(`Extended by ${min} minutes.`);
+}
+
+/* ---------- operator access ---------- */
+let taps=[];
+$('#hot').addEventListener('pointerdown',()=>{const n=Date.now();taps=taps.filter(t=>n-t<2500);taps.push(n);if(taps.length>=5){taps=[];askPin()}});
+document.addEventListener('keydown',e=>{if(e.key==='F2'){e.preventDefault();askPin()}});
+let pinBuf='';
+function askPin(){if(busy||$('#admin').classList.contains('on'))return;pinBuf='';$('#pinDots').textContent='';$('#pinModal').classList.add('on')}
+$('#pinPad').innerHTML=[1,2,3,4,5,6,7,8,9,'Clear',0,'OK'].map(k=>`<button data-p="${k}">${k}</button>`).join('');
+$('#pinPad').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(!b)return;const k=b.dataset.p;
+  if(k==='Clear')pinBuf='';else if(k==='OK')return tryPin();else if(pinBuf.length<8)pinBuf+=k;
+  $('#pinDots').textContent='•'.repeat(pinBuf.length);if(pinBuf===String(S.pin))tryPin()});
+document.addEventListener('keydown',e=>{if(!$('#pinModal').classList.contains('on'))return;if(/^\d$/.test(e.key)){pinBuf+=e.key;$('#pinDots').textContent='•'.repeat(pinBuf.length);if(pinBuf===String(S.pin))tryPin()}else if(e.key==='Enter')tryPin();else if(e.key==='Escape')$('#pinModal').classList.remove('on')});
+function tryPin(){if(pinBuf===String(S.pin)){$('#pinModal').classList.remove('on');openAdmin()}else{const c=$('#pinCard');c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake');pinBuf='';$('#pinDots').textContent=''}}
+$('#pinCancel').onclick=()=>$('#pinModal').classList.remove('on');
+
+/* ---------- admin panel ---------- */
+function openAdmin(){$('#admin').classList.add('on');bindAdmin();timerStatus();listCams();renderPreviews();renderPrintStatus();renderQueue();renderGallery()}
+$('#aClose').onclick=()=>{$('#admin').classList.remove('on');galURLs.forEach(URL.revokeObjectURL);galURLs=[];$('#gal').innerHTML='';applyTheme();if(!checkLock()&&cur!=='attract')goHome()};
+$('#aFull').onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}catch(e){}};
+$('#aTabs').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(!b)return;$$('#aTabs button').forEach(x=>x.classList.toggle('on',x===b));$$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab===b.dataset.t));if(b.dataset.t==='gallery')renderGallery();if(b.dataset.t==='design')renderPreviews()});
+$('#filterToggles').innerHTML=Object.keys(FILTERS).map(k=>`<label class="ck"><input type="checkbox" data-k="filters.${k}"> ${FILTERS[k].n}</label>`).join('');
+$('#defFilter').innerHTML=Object.keys(FILTERS).map(k=>`<option value="${k}">${FILTERS[k].n}</option>`).join('');
+function bindAdmin(){$$('#admin [data-k]').forEach(el=>{const v=getP(S,el.dataset.k);if(el.type==='checkbox')el.checked=!!v;else el.value=v??''})}
+function onField(e){
+  const el=e.target.closest('[data-k]');if(!el)return;const k=el.dataset.k;
+  let v=el.type==='checkbox'?el.checked:el.type==='number'?(el.value===''?0:+el.value):el.value;
+  if(k==='capture.shots')v=+v;if(k==='pin'){v=String(v).replace(/\D/g,'').slice(0,8);if(v.length<4){if(e.type==='change'){toast('PIN must be at least 4 digits.');el.value=S.pin}return}}
+  setP(S,k,v);saveS();
+  if(k.startsWith('timer'))timerStatus();
+  if(k.startsWith('design')||k==='layout'||k==='capture.shots'){applyTheme();renderPreviews()}
+  if(k.startsWith('camera.mirror'))styleCam();
+  if(k.startsWith('print'))renderPrintStatus();
+}
+$('#admin').addEventListener('input',onField);$('#admin').addEventListener('change',onField);
+$('#tStart').onclick=()=>{ST.startedAt=Date.now();saveST();timerStatus();toast(`Countdown started: ${S.timer.durationMin} minutes.`)};
+$('#tReset').onclick=()=>{ST.startedAt=0;saveST();timerStatus()};
+$$('[data-ext]').forEach(b=>b.onclick=()=>extend(+b.dataset.ext));
+$('#tEndNow').onclick=()=>{if(S.timer.mode==='window')S.timer.end=dtLocal(new Date());else{ST.startedAt=ST.startedAt||Date.now();S.timer.durationMin=Math.floor((Date.now()-ST.startedAt)/60000)-0.01}S.timer.enabled=true;saveS();saveST();bindAdmin();timerStatus();toast('Booth closed. Guests will see the time-up screen.')};
+$('#camSel').onchange=e=>{S.camera.deviceId=e.target.value;saveS();startCamera()};
+$('#camRefresh').onclick=async()=>{await startCamera();listCams()};
+$$('[data-up]').forEach(inp=>inp.onchange=async()=>{const f=inp.files[0];if(!f)return;await idb.set('art:'+inp.dataset.up,f);IMG[inp.dataset.up]=await blobImg(f);inp.value='';applyTheme();renderPreviews();toast('Artwork saved.')});
+$$('[data-rm]').forEach(b=>b.onclick=async()=>{await idb.del('art:'+b.dataset.rm);IMG[b.dataset.rm]=null;applyTheme();renderPreviews()});
+
+let PH=null;
+function placeholders(){if(PH)return PH;PH=[0,1,2,3].map(i=>{const c=mk(1200,800),x=c.getContext('2d'),g=x.createLinearGradient(0,0,1200,800);g.addColorStop(0,['#8a7f8f','#7d8a90','#998a7c','#86908a'][i]);g.addColorStop(1,'#4a454f');x.fillStyle=g;x.fillRect(0,0,1200,800);x.fillStyle='rgba(255,255,255,.55)';x.beginPath();x.arc(600,330,120,0,7);x.fill();x.beginPath();x.ellipse(600,800,260,250,0,Math.PI,0);x.fill();return c});return PH}
+function renderPreviews(){
+  const pc=composePhoto(placeholders(),'none'),a=$('#pvPhoto');a.width=pc.width;a.height=pc.height;a.getContext('2d').drawImage(pc,0,0);a.style.height=S.layout==='strip'?'360px':'240px';
+  const L=videoLayout(),b=$('#pvVideo');b.width=L.W;b.height=L.H;const x=b.getContext('2d');paintBg(x,L);const p=placeholders()[1];drawCover(x,p,p.width,p.height,L.slots[0],false);paintFront(x,L,'video');b.style.height=S.layout==='strip'?'360px':'240px';
+}
+function template(kind){
+  const L=kind==='video'?videoLayout():photoLayout(),c=mk(L.W,L.H),x=c.getContext('2d');
+  x.font=`600 ${Math.round(L.W/30)}px sans-serif`;x.textAlign='center';x.textBaseline='middle';
+  L.slots.forEach((r,i)=>{x.fillStyle='rgba(255,79,139,.25)';x.fillRect(r.x,r.y,r.w,r.h);x.strokeStyle='#ff4f8b';x.lineWidth=3;x.strokeRect(r.x,r.y,r.w,r.h);x.fillStyle='#b0144f';x.fillText(`${kind==='video'?'VIDEO':'PHOTO '+(i+1)} – keep transparent`,r.x+r.w/2,r.y+r.h/2-L.W/40);x.fillText(`${r.w}×${r.h}px at x${r.x} y${r.y}`,r.x+r.w/2,r.y+r.h/2+L.W/40)});
+  if(L.footer){const f=L.footer;x.setLineDash([12,8]);x.strokeStyle='#555';x.strokeRect(f.x+6,f.y+6,f.w-12,f.h-12);x.setLineDash([]);x.fillStyle='#555';x.fillText('Title / logo area',f.x+f.w/2,f.y+f.h/2)}
+  c.toBlob(b=>download(b,`template-${kind}-${S.layout}-${L.W}x${L.H}.png`),'image/png');
+}
+$('#tplPhoto').onclick=()=>template('photo');$('#tplVideo').onclick=()=>template('video');
+
+function renderPrintStatus(){const el=$('#printStatus'),left=printsLeft();el.textContent=!S.print.enabled?'Printing is switched off.':S.print.limitOn?`${ST.printsUsed} of ${S.print.limit} prints used · ${left} left`:`${ST.printsUsed} prints so far · no limit`;el.className='status'+(S.print.enabled&&left<=0?' closed':S.print.enabled?'':' off')}
+$('#resetPrints').onclick=()=>{ST.printsUsed=0;saveST();renderPrintStatus();toast('Print counter reset.')};
+
+function renderQueue(){$('#qBody').innerHTML=ST.queue.length?ST.queue.slice().reverse().map(q=>`<tr><td>${esc(new Date(q.time).toLocaleString())}</td><td>${q.channel==='sms'?'Text':'Email'}</td><td>${esc(q.to)}</td><td>${esc(q.file)}</td><td>${esc(q.status)}</td></tr>`).join(''):'<tr><td colspan="5">No requests yet.</td></tr>'}
+$('#qExport').onclick=()=>{const rows=[['time','channel','to','file','status'],...ST.queue.map(q=>[new Date(q.time).toISOString(),q.channel,q.to,q.file,q.status])];download(new Blob([rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n')],{type:'text/csv'}),'share-requests.csv')};
+$('#qSend').onclick=async()=>{if(!S.share.webhook)return toast('Add a sending service address first.');let ok=0,bad=0;for(const q of ST.queue.filter(q=>q.status!=='sent')){try{await sendItem(q);ok++}catch(e){q.status='failed';bad++}}saveST();renderQueue();toast(`${ok} sent, ${bad} failed.`)};
+$('#qClear').onclick=e=>{const b=e.currentTarget;if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Tap again to clear';setTimeout(()=>{b.dataset.c='';b.textContent='Clear list'},3000);return}ST.queue=[];saveST();renderQueue();b.dataset.c='';b.textContent='Clear list'};
+
+let galURLs=[];
+async function renderGallery(){
+  const c=ST.captures,cnt=k=>c.filter(x=>x.kind===k).length;
+  $('#stats').innerHTML=[[ST.sessions,'guest sessions'],[cnt('photo'),'photo prints made'],[cnt('boomerang'),'boomerangs'],[cnt('video'),'videos'],[ST.printsUsed,'prints used'],[ST.queue.filter(q=>q.status!=='sent').length,'emails/texts waiting']].map(([n,l])=>`<div><b>${n}</b><span>${l}</span></div>`).join('');
+  galURLs.forEach(URL.revokeObjectURL);galURLs=[];const g=$('#gal');
+  if(!c.length){g.innerHTML='<p class="help">Nothing captured yet.</p>';return}
+  const items=c.slice().reverse().slice(0,60);
+  g.innerHTML=items.map(i=>`<figure data-id="${i.id}"><div class="m"></div><figcaption>${i.kind} · ${esc(new Date(i.time).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}))} · ${esc(FILTERS[i.filter]?.n||'')}</figcaption><button data-dl="${i.id}">Download</button></figure>`).join('');
+  for(const i of items){const b=await idb.get('cap:'+i.id);const fig=g.querySelector(`[data-id="${i.id}"] .m`);if(!b||!fig)continue;const u=URL.createObjectURL(b);galURLs.push(u);fig.innerHTML=i.kind==='photo'?`<img src="${u}" alt="">`:`<video src="${u}" muted loop autoplay playsinline></video>`}
+}
+$('#gal').addEventListener('click',async e=>{const b=e.target.closest('[data-dl]');if(!b)return;const i=ST.captures.find(c=>c.id===b.dataset.dl);const blob=await idb.get('cap:'+i.id);if(blob)download(blob,i.name)});
+$('#galAll').onclick=async()=>{for(const i of ST.captures){const b=await idb.get('cap:'+i.id);if(b){download(b,i.name);await sleep(400)}}};
+$('#galClear').onclick=async e=>{const b=e.currentTarget;if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Tap again to delete everything';setTimeout(()=>{b.dataset.c='';b.textContent='Delete all photos and videos'},3000);return}
+  for(const i of ST.captures)await idb.del('cap:'+i.id);ST.captures=[];ST.sessions=0;saveST();b.dataset.c='';b.textContent='Delete all photos and videos';renderGallery()};
+
+/* ---------- misc ---------- */
+let wl=null;async function wake(){try{if(!wl&&navigator.wakeLock){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>wl=null)}}catch(e){}}
+document.addEventListener('contextmenu',e=>{if(!$('#admin').classList.contains('on'))e.preventDefault()});
+
+(async()=>{
+  await loadArt();applyTheme();show('attract');checkLock();
+  setInterval(tick,1000);tick();
+  await startCamera();
+  window.__pb={S,ST,status,run:m=>{sel.mode=m;return run()},goSetup,openAdmin,photoLayout,videoLayout,get cur(){return cur},get R(){return R}};
+})();
+}
+</script>
+</body>
+</html>
